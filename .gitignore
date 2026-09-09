@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+
+# Calibration captures and generated output
+calibration/calibration_captures/
+calibration/c270_calibration.yaml
+
+# ROS 2 / colcon build artifacts
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# Arduino IDE and local build artifacts
+.build/
+.vscode/
+*.elf
+*.hex
+*.bin
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+*~
