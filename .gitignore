@@ -9,6 +9,7 @@ venv/
 # Calibration captures and generated output
 calibration/calibration_captures/
 calibration/c270_calibration.yaml
+!calibration/c270_calibration.yaml
 
 # ROS 2 / colcon build artifacts
 ros2_ws/build/

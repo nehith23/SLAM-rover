@@ -27,15 +27,19 @@ import sys
 # ---- EDIT THESE TWO BEFORE RUNNING ----
 BOARD_COLS = 9          # internal corners, horizontal (matches the 10x7-square pattern)
 BOARD_ROWS = 6          # internal corners, vertical
-SQUARE_SIZE_M = 0.04    # calipered: 4cm squares
+SQUARE_SIZE_M = 0.04    # PLACEHOLDER. Replace with your calipered value, in meters.
 # ----------------------------------------
 
-CAMERA_INDEX = 0        # change if the C270 isn't the first camera Windows sees
+CAMERA_INDEX = 1        # change if the C270 isn't the first camera Windows sees
 MIN_CAPTURES = 15
 OUTPUT_YAML = "c270_calibration.yaml"
 CAPTURE_DIR = "calibration_captures"
 
 def main():
+    if SQUARE_SIZE_M == 0.04:
+        print("WARNING: SQUARE_SIZE_M is still the placeholder 0.025. "
+              "Caliper your actual on-screen square size and edit the script before trusting the result.\n")
+
     os.makedirs(CAPTURE_DIR, exist_ok=True)
 
     # 3D object points for one checkerboard view, Z=0 plane, in real-world units (meters)
