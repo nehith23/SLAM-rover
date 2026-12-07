@@ -153,5 +153,5 @@ docs/                            build log and write-ups
 ## Write-ups
 
 - Blog: [The chassis I researched, picked and didn't print](https://nehith.me/blog/chassis-i-researched-picked-and-didnt-print)
-- Portfolio: [nehith.me](https://nehith.me)
+- Portfolio: [nehith.me](https://nehith.dev)
 - X: [@NehithSae23](https://x.com/NehithSae23)
