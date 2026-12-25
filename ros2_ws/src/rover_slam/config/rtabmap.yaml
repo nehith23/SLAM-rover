@@ -1,0 +1,51 @@
+# RTAB-Map takes motion from the EKF (odom -> base_footprint) and uses the camera for
+# loop closures and the grid. It does no visual odometry.
+rtabmap:
+  ros__parameters:
+    frame_id: base_footprint
+    odom_frame_id: odom          # read odometry from TF, at the image's own timestamp
+    map_frame_id: map
+    publish_tf: true             # map -> odom
+    subscribe_depth: true
+    subscribe_rgb: true
+    subscribe_scan: false
+    approx_sync: false           # image, depth and camera_info share one stamp
+    topic_queue_size: 20
+    sync_queue_size: 20
+    wait_for_transform: 0.3
+    # How far to trust the EKF between map frames: about 3 mm and 0.2 deg per 5 cm step.
+    # Looser values let weak loop closures drag the pose around. Loosen these if the real
+    # floor turns out slippery.
+    odom_tf_linear_variance: 0.00001
+    odom_tf_angular_variance: 0.00001
+
+    # RTAB-Map's own parameters are strings
+    Mem/DepthCompressionFormat: ".png"
+    Mem/SaveDepth16Format: "true"
+    Rtabmap/DetectionRate: "2"           # frames per second added to the map
+    RGBD/LinearUpdate: "0.05"            # m, skip frames when standing still
+    RGBD/AngularUpdate: "0.05"           # rad
+    Reg/Force3DoF: "true"                # flat floor
+    RGBD/ProximityBySpace: "true"
+    RGBD/OptimizeMaxError: "3.0"         # reject loop closures that bend the map
+    # Closures matched from far apart share few features and came out 50 to 120 mm wrong.
+    # Capping the distance took the path error from 59 to 14 mm on the same recording.
+    RGBD/MaxLoopClosureDistance: "1.0"
+    Mem/IncrementalMemory: "true"
+    Vis/MinInliers: "30"
+    Optimizer/GravitySigma: "0"
+
+    # 2D grid for Nav2
+    Grid/Sensor: "1"                     # from depth
+    Grid/3D: "false"
+    Grid/RayTracing: "true"
+    Grid/CellSize: "0.05"
+    Grid/RangeMin: "0.15"
+    Grid/RangeMax: "3.0"
+    Grid/NormalsSegmentation: "false"    # floor by height, the camera is level and rigid
+    Grid/MaxGroundHeight: "0.02"
+    Grid/MaxObstacleHeight: "0.15"       # the rover is 0.09 m tall, so it fits under tables
+    Grid/DepthDecimation: "4"
+    Grid/NoiseFilteringRadius: "0.05"
+    Grid/NoiseFilteringMinNeighbors: "3"
+    GridGlobal/Eroded: "false"

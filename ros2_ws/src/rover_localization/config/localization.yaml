@@ -1,0 +1,45 @@
+# Shared by simulation and hardware.
+wheel_odometry:
+  ros__parameters:
+    wheel_radius: 0.030        # m. Tune on the real floor: drive a measured 2 m
+    track_width: 0.142         # m, tire centre to tire centre
+    left_joint: wheel_left_joint
+    right_joint: wheel_right_joint
+    vx_std: 0.01               # m/s
+    # Loose on purpose. The gyro outweighs it easily, but if the IMU drops out the
+    # EKF still gets a yaw rate instead of holding the last one.
+    yaw_rate_std: 0.1          # rad/s
+
+gyro_bias:
+  ros__parameters:
+    still_time_s: 1.0          # wheels must be still this long before averaging starts
+    min_samples: 200           # 1 s of IMU data before the first estimate
+    window: 1000               # then a running average over about 5 s
+
+ekf_filter_node:
+  ros__parameters:
+    frequency: 50.0
+    sensor_timeout: 0.1
+    two_d_mode: true
+    publish_tf: true
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_footprint
+    world_frame: odom          # publishes odom -> base_footprint. SLAM will publish map -> odom
+
+    # Order: x y z, roll pitch yaw, vx vy vz, vroll vpitch vyaw, ax ay az
+    odom0: /wheel/odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,    # vy is measured as zero: wheels cannot go sideways
+                   false, false, true,
+                   false, false, false]
+    odom0_queue_size: 20
+
+    imu0: /imu/data
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 50
