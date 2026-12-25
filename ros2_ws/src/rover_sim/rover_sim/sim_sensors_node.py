@@ -12,7 +12,8 @@ size, which would quietly bend every map. So only its timestamp is used.
 It runs under the node name esp32_bridge and loads rover_bridge's own bridge.yaml, so
 counts_per_rev, noise and ranges have one source of truth for sim and hardware.
 
-Not modelled: gyro bias, bias drift, clock error, the MPU6050 filter delay, dropped lines.
+Faults it adds: a constant gyro z bias, and a left wheel whose size is slightly off.
+Not modelled: bias drift, wheel slip on bad floors, clock error, the MPU6050 filter delay, dropped lines.
 """
 import math
 
@@ -40,6 +41,8 @@ class SimSensorsNode(Node):
         p('encoder_rate_hz', 50.0)
         p('noise_seed', 1)
         p('camera_hfov', 0.842)
+        p('gyro_z_bias', 0.0)
+        p('wheel_mismatch', 0.0)
 
         def gp(n):
             return self.get_parameter(n).value
@@ -51,6 +54,8 @@ class SimSensorsNode(Node):
         self.gyro_lsb = math.radians(gp('gyro_range_dps')) / 32768.0
         self.gyro_std = gp('gyro_noise_std')
         self.accel_std = gp('accel_noise_std')
+        self.gyro_z_bias = gp('gyro_z_bias')
+        self.wheel_scale = [1.0 + gp('wheel_mismatch'), 1.0]
         gv, av = self.gyro_std ** 2, self.accel_std ** 2
         self.gyro_cov = [gv, 0.0, 0.0, 0.0, gv, 0.0, 0.0, 0.0, gv]
         self.accel_cov = [av, 0.0, 0.0, 0.0, av, 0.0, 0.0, 0.0, av]
@@ -74,7 +79,8 @@ class SimSensorsNode(Node):
         if not self.gate.ready(t):
             return
         try:
-            counts = [quantize_angle(m.position[m.name.index(j)], self.cpr) for j in self.joints]
+            counts = [quantize_angle(m.position[m.name.index(j)] * k, self.cpr)
+                      for j, k in zip(self.joints, self.wheel_scale)]
         except ValueError:
             return
         prev_t, prev = self.last_t, self.last_counts
@@ -99,7 +105,7 @@ class SimSensorsNode(Node):
         w, a = m.angular_velocity, m.linear_acceleration
         out.angular_velocity.x = quantize_imu(w.x + n[0] * self.gyro_std, self.gyro_lsb)
         out.angular_velocity.y = quantize_imu(w.y + n[1] * self.gyro_std, self.gyro_lsb)
-        out.angular_velocity.z = quantize_imu(w.z + n[2] * self.gyro_std, self.gyro_lsb)
+        out.angular_velocity.z = quantize_imu(w.z + self.gyro_z_bias + n[2] * self.gyro_std, self.gyro_lsb)
         out.linear_acceleration.x = quantize_imu(a.x + n[3] * self.accel_std, self.accel_lsb)
         out.linear_acceleration.y = quantize_imu(a.y + n[4] * self.accel_std, self.accel_lsb)
         out.linear_acceleration.z = quantize_imu(a.z + n[5] * self.accel_std, self.accel_lsb)

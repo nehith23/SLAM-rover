@@ -30,7 +30,8 @@ ros2 run rover_sim drive_check                       # acceptance test, on a fre
 ## Not realistic yet
 
 - Masses, motor torque and top speed are estimates.
-- No gyro bias, clock error, rolling shutter, auto exposure or lens distortion.
+- Gyro bias (1.1 deg/s) and wheel mismatch (0.5 %) are guesses, set in `launch/sim.launch.py`.
+- No bias drift, clock error, rolling shutter, auto exposure or lens distortion.
 - Field of view comes from the 1280x720 calibration. Update `CAM_HFOV` in `launch/sim.launch.py`
   after recalibrating at 640x480.
 

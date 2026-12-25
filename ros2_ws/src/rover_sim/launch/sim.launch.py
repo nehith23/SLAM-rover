@@ -3,6 +3,7 @@ Starts Gazebo with the room and the rover, and publishes the same topics as the 
 
     ros2 launch rover_sim sim.launch.py
     ros2 launch rover_sim sim.launch.py gui:=false        # no window, lighter
+    ros2 launch rover_sim sim.launch.py world:=open       # bare floor, for square_test
 """
 import os
 
@@ -23,7 +24,6 @@ CAM_HFOV = 0.842
 def generate_launch_description():
     share = get_package_share_directory('rover_sim')
     bridge_yaml = os.path.join(get_package_share_directory('rover_bridge'), 'config', 'bridge.yaml')
-    world = os.path.join(share, 'worlds', 'room.sdf')
     sim_time = {'use_sim_time': True}
     cfg = LaunchConfiguration
 
@@ -35,13 +35,14 @@ def generate_launch_description():
             get_package_share_directory('ros_gz_sim'), 'launch', 'gz_sim.launch.py')),
         launch_arguments={
             'gz_args': PythonExpression([
-                "'-r ' + ('' if '", cfg('gui'), "'.lower() == 'true' else '-s ') + '", world, "'"]),
+                "'-r ' + ('' if '", cfg('gui'), "'.lower() == 'true' else '-s ') + '", os.path.join(share, 'worlds', ''), cfg('world'), ".sdf'"]),
             'gz_version': '6',
             'on_exit_shutdown': 'true',
         }.items())
 
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
+        DeclareLaunchArgument('world', default_value='room', description='room, or open for the odometry test'),
         DeclareLaunchArgument('x', default_value='0.2'),
         DeclareLaunchArgument('y', default_value='-0.6'),
         DeclareLaunchArgument('yaw', default_value='3.14159'),
@@ -70,5 +71,10 @@ def generate_launch_description():
                  ('/sim/camera/depth_image', '/camera/depth/image_raw'),
              ]),
         Node(package='rover_sim', executable='sim_sensors', name='esp32_bridge', output='screen',
-             parameters=[bridge_yaml, sim_time, {'camera_hfov': CAM_HFOV}]),
+             parameters=[bridge_yaml, sim_time, {
+                 'camera_hfov': CAM_HFOV,
+                 # Faults the real robot will have. Both values are guesses, set them to 0 for a perfect robot.
+                 'gyro_z_bias': 0.02,           # rad/s, about 1.1 deg/s
+                 'wheel_mismatch': 0.005,       # left wheel reads 0.5 % long, 0.15 mm on a 30 mm radius
+             }]),
     ])
