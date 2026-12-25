@@ -12,7 +12,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -32,11 +32,16 @@ def generate_launch_description():
         DeclareLaunchArgument('gui', default_value='true', description='Gazebo window'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('localize', default_value='true', description='false maps while navigating'),
-        DeclareLaunchArgument('depth_topic', default_value='/camera/depth/image_raw'),
+        DeclareLaunchArgument('mono_depth', default_value='false', description='true estimates depth from the camera'),
+        DeclareLaunchArgument('depth_backend', default_value='depth_anything'),
+        DeclareLaunchArgument('depth_python', default_value=os.path.expanduser('~/rover_depth_env/bin/python')),
+        DeclareLaunchArgument('depth_topic', default_value=PythonExpression([
+            "'/camera/depth_mono/image_raw' if '", cfg('mono_depth'), "' == 'true' else '/camera/depth/image_raw'"])),
 
         include('rover_slam', 'slam.launch.py', {
             'sim': cfg('sim'), 'gui': cfg('gui'), 'rviz': cfg('rviz'), 'localize': cfg('localize'),
-            'depth_topic': cfg('depth_topic'), 'rviz_config': os.path.join(share, 'rviz', 'nav.rviz')}),
+            'depth_topic': cfg('depth_topic'), 'mono_depth': cfg('mono_depth'),
+            'depth_backend': cfg('depth_backend'), 'depth_python': cfg('depth_python'), 'rviz_config': os.path.join(share, 'rviz', 'nav.rviz')}),
 
         # Depth image to points, so Nav2 sees things that are not on the map
         Node(package='rtabmap_util', executable='point_cloud_xyz', name='depth_to_points', output='screen',

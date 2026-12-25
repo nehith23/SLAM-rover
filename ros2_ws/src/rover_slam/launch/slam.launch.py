@@ -9,13 +9,15 @@ Rover plus RTAB-Map.
 localize:=true assumes the rover starts where the mapping run started. If it does not, it must
 see a mapped place before its position is right.
 
-depth_topic picks the depth source. /camera/depth/image_raw is Gazebo's perfect depth.
+    ros2 launch rover_slam slam.launch.py sim:=true mono_depth:=true      # learned depth, needs rover_depth's setup
+
+Without mono_depth the depth is Gazebo's, which is perfect and which the real rover does not have.
 """
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
@@ -45,7 +47,11 @@ def generate_launch_description():
         DeclareLaunchArgument('gui', default_value='true', description='Gazebo window'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('world', default_value='room'),
-        DeclareLaunchArgument('depth_topic', default_value='/camera/depth/image_raw'),
+        DeclareLaunchArgument('mono_depth', default_value='false', description='true estimates depth from the camera'),
+        DeclareLaunchArgument('depth_backend', default_value='depth_anything'),
+        DeclareLaunchArgument('depth_python', default_value=os.path.expanduser('~/rover_depth_env/bin/python')),
+        DeclareLaunchArgument('depth_topic', default_value=PythonExpression([
+            "'/camera/depth_mono/image_raw' if '", cfg('mono_depth'), "' == 'true' else '/camera/depth/image_raw'"])),
         DeclareLaunchArgument('new_map', default_value='true', description='true wipes the previous map'),
         DeclareLaunchArgument('localize', default_value='false', description='true keeps the last map fixed'),
         DeclareLaunchArgument('rviz_config', default_value=os.path.join(share, 'rviz', 'slam.rviz')),
@@ -55,6 +61,12 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(os.path.join(
                 get_package_share_directory('rover_localization'), 'launch', 'rover.launch.py')),
             launch_arguments={'sim': cfg('sim'), 'gui': cfg('gui'), 'world': cfg('world')}.items()),
+        # Runs under another Python, the one that has torch
+        ExecuteProcess(
+            cmd=[cfg('depth_python'), '-m', 'rover_depth.depth_node', '--ros-args', '--params-file',
+                 os.path.join(get_package_share_directory('rover_depth'), 'config', 'depth.yaml'),
+                 '-p', ['use_sim_time:=', cfg('sim')], '-p', ['backend:=', cfg('depth_backend')]],
+            output='screen', condition=IfCondition(cfg('mono_depth'))),
         rtabmap(["'", cfg('localize'), "' != 'true' and '", cfg('new_map'), "' == 'true'"], ['--delete_db_on_start']),
         rtabmap(["'", cfg('localize'), "' != 'true' and '", cfg('new_map'), "' != 'true'"], []),
         rtabmap(["'", cfg('localize'), "' == 'true'"], [],

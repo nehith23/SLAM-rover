@@ -1,0 +1,18 @@
+# Shared by simulation and hardware.
+depth_node:
+  ros__parameters:
+    model_dir: ~/SLAM-rover/models/depth_small
+    max_rate_hz: 10.0            # sim time. Newer frames replace ones still waiting
+    input_height: 518            # network input, must divide by 14
+    input_width: 686
+    max_depth: 6.0               # m, drop anything further
+    edge_ratio: 0.06             # drop pixels where depth jumps this much to a neighbour
+
+    # Size comes from the floor. The camera is level and its height never changes, so the true
+    # distance to every floor pixel is known. Height is lens to floor.
+    camera_height: 0.0746        # m. Measure it on the real rover, 1 mm here is 1.3 % of every distance
+    floor_min_z: 0.23            # m, the part of the floor used for scale
+    floor_max_z: 0.80
+    floor_min_fraction: 0.25     # of those pixels must agree, or the frame is skipped
+    use_contacts: true           # also use the row where each object meets the floor
+    on_feet: 1.5                 # floor row this many times further than the object: it stands on feet, ignore the row
