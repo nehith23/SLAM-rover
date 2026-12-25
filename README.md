@@ -1,19 +1,53 @@
 # Visual SLAM Rover
 
-A small two-wheeled robot that maps an unknown room and navigates it using a camera, an IMU and wheel encoders. No LiDAR. An ESP32 runs the motors and sensors; ROS 2 Humble on a laptop does everything heavy. Stretch goal: a voice-controlled pet mode that follows you on command.
+A small two-wheeled robot that maps a room and drives itself around it using **one ordinary webcam**, a cheap IMU and wheel encoders. No LiDAR and no depth sensor.
 
-## Status (December 2026)
+**The full pipeline works in simulation. The real rover is still being built.** The software is written so the same nodes and configs run on both.
 
-| Area | Status |
+![The simulated room, with the rover on the floor](docs/results/room.jpg)
+
+## What it does today, in simulation
+
+| Map made from the camera alone | Navigation on that map |
 |---|---|
-| Phase 1: calibration and wiring | Done (September 2026) |
-| Sensor bridge: encoders + IMU on one serial link | Running on hardware: IMU 200 Hz, encoders 50 Hz, zero checksum errors |
-| SLAM approach | Chosen: RTAB-Map with learned monocular depth, on wheel + gyro odometry |
-| Chassis | Custom two-tier design. First print done, revision 1 in progress |
-| Simulation | Next: Gazebo model of the rover publishing the same topics as the real hardware |
-| Phases 2 to 5 | Not started |
+| ![Camera-only map with the true furniture outlines](docs/results/map_camera_only.png) | ![Path driven through four goals](docs/results/nav_camera_only.png) |
+| Black: what the rover mapped. Orange: where things really are. | Dotted: the plan before a box was dropped on it. Blue: what the rover drove. |
 
-## Change of approach: why not visual-inertial SLAM
+Everything is scored against the simulator's true positions, by test programs in this repo.
+
+| | Camera only | Simulator's perfect depth |
+|---|---|---|
+| Path error while mapping | 8 mm RMS | 15 mm RMS \* |
+| Wall cells within 75 mm of a real surface | 85 % | 100 % |
+| Open floor mapped | 96 % | 98 % |
+| Navigation goals reached | 4 of 4, in both runs | 4 of 4 |
+| Closest the body came to anything | 86 mm and 129 mm | 149 mm |
+
+\* Measured before the gyro fix described below, so the two path errors are not a fair comparison.
+
+These are single runs in one 5 x 4 m room, and I tuned the depth correction in that same room. They show that the approach works, not how the real rover will perform.
+
+## How a single camera gives real distances
+
+RTAB-Map needs depth and the rover has none, so a neural network (Depth Anything V2, Metric Indoor, Small) estimates it from each image. It gets shapes right and sizes wrong: in this simulated room its distances were off by **120 %** on average, by a different factor in every view.
+
+The fix is the floor. The camera is level and always 74.6 mm above it, so the true distance to the floor is known in every image row.
+
+| Step | Mean depth error, 40 views |
+|---|---|
+| Network as it is | 120 % |
+| Stretch each image so its floor lands on the true floor | 13 % |
+| Also use the row where each object meets the floor | 5 % |
+
+Details and limits are in [`rover_depth`](ros2_ws/src/rover_depth).
+
+## Three problems worth reading about
+
+- **SLAM made things worse than plain odometry.** I scored every loop closure against the true motion. Most were right to a couple of millimetres, but a few, mostly matched from about 1.6 m apart, were 50 to 120 mm wrong. Rejecting closures from more than 1 m away took the path error on the same recording from 59 to 14 mm.
+- **Heading drift that changed from run to run.** The node that measures the gyro's resting offset was letting the first moments of each turn into its "standing still" average, because wheel data arrives late. New samples now wait 0.3 s before they count. Drift over a 40 s drive went from up to 0.5 degrees to 0.02.
+- **Gazebo Fortress reports the wrong camera intrinsics.** It published fx = 277 for a 640 px wide image where the true value is 715. The map would have been bent with no error message.
+
+## Why not visual-inertial SLAM
 
 The original plan was monocular visual-inertial SLAM. I changed it before building anything, for three reasons:
 
@@ -21,47 +55,65 @@ The original plan was monocular visual-inertial SLAM. I changed it before buildi
 2. **Initialisation.** Mono-inertial initialisation needs varied acceleration. A slow rover on a flat floor gives almost none.
 3. **Sensors.** The C270 has a rolling shutter, auto exposure and no trigger, and the MPU6050 is noisy. Under VIO that combination means weeks of tuning.
 
-The new split: **wheel odometry + gyro** in an EKF for motion, **camera** for the map and loop closures. RTAB-Map needs RGB-D or stereo input, so a learned metric depth model turns each camera frame into RGB-D. It runs on the laptop GPU (RTX 4070).
+The new split: **wheel odometry + gyro** in an EKF for motion, **camera** for the map and loop closures. The depth network takes about 29 ms per frame on a laptop RTX 4070.
 
-## Simulation first
+## How it fits together
 
-Before more hardware work, the whole pipeline gets built in Gazebo Fortress. The sim publishes exactly the topics the real bridge publishes, so the EKF, SLAM and Nav2 configs are written once and shared. One launch argument (`sim:=true`) switches the source.
+The simulator publishes the topics the real sensor bridge publishes, so everything after that point is shared. `sim:=true` or `sim:=false` picks the source.
 
 ```mermaid
 flowchart LR
-  SIM["Gazebo sim (rover_sim)"] --> T["/wheel_states 50 Hz<br/>/imu/data_raw 200 Hz<br/>camera 640x480"]
-  HW["ESP32 + rover_bridge"] --> T
-  T --> EKF["EKF: wheels + gyro"]
-  T --> RTAB["RTAB-Map + learned depth"]
-  EKF --> RTAB
-  RTAB --> NAV["Nav2"]
+  SIM["Gazebo (rover_sim)"] --> T["/wheel_states 50 Hz<br/>/imu/data_raw 200 Hz<br/>camera 640x480"]
+  HW["ESP32 (rover_bridge)"] --> T
+  T --> EKF["Wheels + gyro EKF<br/>(rover_localization)"]
+  T --> DEP["Learned depth + floor<br/>(rover_depth)"]
+  EKF --> RTAB["RTAB-Map<br/>(rover_slam)"]
+  DEP --> RTAB
+  RTAB --> NAV["Nav2<br/>(rover_nav)"]
+  DEP --> NAV
 ```
 
-| Stage | Done when |
+On hardware, the webcam driver is not wired into the launch files yet.
+
+## Status
+
+| Part | Status |
 |---|---|
-| S0 Model and world: URDF from the chassis design, textured furnished room | Drives straight and turns in place under teleop |
-| S1 Sensor parity: encoder quantisation, IMU noise matched to the real sensors | Topic rates 50 / 200 / ~30 Hz, TF tree matches the real frames |
-| S2 Wheel + gyro EKF (`robot_localization`) | 3 m square driven, drift measured |
-| S3 RTAB-Map in two runs: Gazebo's perfect depth first, then learned mono depth | The gap between the two maps is the depth model's error |
-| S4 Nav2 on the occupancy grid | Reaches goals in the room |
+| Calibration and wiring | Done |
+| Sensor bridge | Running on the breadboard: IMU 200 Hz, encoders 50 Hz, zero checksum errors |
+| Simulation: model, EKF, SLAM, Nav2, camera-only depth | **Done, December 2026** |
+| Chassis | First print done, revision 1 in progress |
+| Motors under software control | Not started |
+| SLAM and navigation on the real rover | Not started |
+| Voice control and pet mode | Stretch goal |
 
-What sim won't show: rolling shutter, auto exposure, real IMU noise, USB latency. Those get checked on hardware.
+Simulation cannot show rolling shutter, auto exposure, wheel slip, a camera that tilts as the rover moves, or real IMU drift. Those get tested on hardware.
 
-## Architecture
+## Run it
 
-```mermaid
-flowchart LR
-  ENC["N20 encoders"] --> ESP["ESP32"]
-  IMU["MPU6050 (I2C)"] --> ESP
-  ESP --> DRV["TB6612FNG"] --> MOT["N20 motors"]
-  BAT["DFR0969, 2x 18650, 5V out"] --> DRV
-  ESP <-->|"serial 921600 baud"| PC["Laptop: ROS 2 Humble"]
-  CAM["Logitech C270"] -->|USB| PC
+Ubuntu 22.04 with ROS 2 Humble.
+
+```bash
+sudo apt install ros-humble-ros-gz ros-humble-xacro ros-humble-robot-state-publisher \
+  ros-humble-teleop-twist-keyboard ros-humble-robot-localization ros-humble-rtabmap-ros \
+  ros-humble-navigation2 ros-humble-nav2-bringup python3-matplotlib
+
+git clone https://github.com/nehith23/SLAM-rover ~/SLAM-rover
+cd ~/SLAM-rover/ros2_ws
+colcon build && source install/setup.bash
 ```
 
-- **ESP32:** motor PWM, quadrature encoder counting, IMU reads, timestamps at read time.
-- **Laptop:** bridge node, EKF, SLAM, Nav2.
-- **Camera and IMU** share one printed carrier, so the camera-to-IMU transform can't shift.
+Map the room, then navigate on that map. Run each test on a freshly started launch, in a second terminal with the workspace sourced.
+
+```bash
+ros2 launch rover_slam slam.launch.py sim:=true
+ros2 run rover_slam map_tour
+
+ros2 launch rover_nav nav.launch.py sim:=true
+ros2 run rover_nav goal_test
+```
+
+This uses the simulator's perfect depth and needs no GPU setup. For camera-only depth, follow the setup in [`rover_depth`](ros2_ws/src/rover_depth) and add `mono_depth:=true` to both launch commands.
 
 ## Hardware
 
@@ -110,48 +162,40 @@ Revision 1 goes through small test coupons before the full reprint.
 
 - The IMU stopped answering once after an ESP32 reset. Suspected cause: the I2C bus held low. A reset test and an I2C bus-clear fix are pending.
 - Encoder counts per wheel revolution (5600 assumed) need confirming with a one-turn test.
-- The camera was calibrated at 1280x720. SLAM will run at 640x480, so it needs recalibrating in that mode, with better corner coverage.
+- The camera was calibrated at 1280x720 and will run at 640x480, so it needs recalibrating in that mode.
+- The floor trick needs a level camera. Tilt when the real rover speeds up or brakes is not handled yet.
+- The camera sees about 48 degrees ahead. Nothing protects the sides, the rear or stairs.
 
-## Phases
+## Next steps
 
-| Phase | Status |
-|---|---|
-| 1. Calibration and wiring | Done |
-| Chassis | Revision 1 in progress |
-| Simulation (S0 to S4) | Next |
-| 2. SLAM, unfused | Built in sim first, then on hardware |
-| 3. EKF fusion | Built in sim first, then on hardware |
-| 4. Nav2 navigation | Built in sim first, then on hardware |
-| 5. Voice control and pet mode | Stretch |
+- [x] Sensor bridge streaming on hardware
+- [x] Simulated rover and room, with sensors matched to the real ones
+- [x] Wheel and gyro EKF
+- [x] SLAM and Nav2 in simulation
+- [x] The same with depth from the camera alone
+- [ ] Bench: ESP32 reset test, wheel direction check, first motor test
+- [ ] Chassis revision 1: measurements, test coupons, reprint
+- [ ] The same pipeline on the real rover
 
 ## Repo structure
 
 ```
-firmware/
-  sensor_bridge/                 ESP32 firmware: encoders + IMU (current)
-  encoder_odometry_publisher/    encoders only (legacy)
+firmware/                 ESP32 code: sensor_bridge (current), encoder sketches (legacy)
 ros2_ws/src/
-  rover_bridge/                  serial bridge node (current)
-  rover_sim/                     Gazebo simulation (planned)
-wheel_odometry_node.py           first wheel-state publisher (legacy)
-cad/                             decks, test coupons, design brief
-calibration/                     camera intrinsics and scripts
-docs/                            build log and write-ups
+  rover_bridge/           ESP32 serial link to ROS
+  rover_sim/              Gazebo room, rover model, simulated sensors
+  rover_localization/     wheel and gyro EKF
+  rover_depth/            depth from one camera, corrected with the floor
+  rover_slam/             RTAB-Map
+  rover_nav/              Nav2
+wheel_odometry_node.py    first wheel-state publisher (legacy)
+cad/                      reserved for the chassis files
+calibration/              camera intrinsics and scripts
+docs/                     build log, design notes, results
 ```
-
-## Next steps
-
-- [x] Wheel publisher as a ROS 2 package (`rover_bridge`)
-- [x] IMU streaming on hardware
-- [x] SLAM stack selected
-- [ ] `rover_sim` S0: rover model and textured room in Gazebo Fortress
-- [ ] Sim stages S1 to S4
-- [ ] Bench: ESP32 reset test, wheel direction check, first motor test
-- [ ] Chassis revision 1: measurements, test coupons, reprint
-- [ ] `/odom` and TF from the wheel + gyro EKF
 
 ## Write-ups
 
 - Blog: [The chassis I researched, picked and didn't print](https://nehith.me/blog/chassis-i-researched-picked-and-didnt-print)
-- Portfolio: [nehith.me](https://nehith.dev)
+- Portfolio: [nehith.dev](https://nehith.dev)
 - X: [@NehithSae23](https://x.com/NehithSae23)
