@@ -1,0 +1,14 @@
+esp32_bridge:
+  ros__parameters:
+    serial_port: /dev/ttyUSB0
+    baud_rate: 921600
+    counts_per_rev: 5600          # replace with the measured one-turn count if it differs
+    left_joint: wheel_left_joint  # M1
+    right_joint: wheel_right_joint  # M2
+    imu_frame_id: imu_link
+    accel_range_g: 4
+    gyro_range_dps: 500
+    imu_filter_delay_s: 0.0048
+    gyro_noise_std: 5.7e-4        # rad/s, datasheet placeholder until Allan variance
+    accel_noise_std: 0.026        # m/s^2, datasheet placeholder until Allan variance
+    clock_sync_window_s: 10.0
