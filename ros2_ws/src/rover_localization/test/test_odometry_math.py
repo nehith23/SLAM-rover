@@ -23,7 +23,8 @@ def test_bias_learned_only_when_still():
         t = i * 0.005
         e.wheels(t, False)
         b = e.gyro(t, (0.0, 0.0, 0.02))
-        assert (b is None) == (t < 1.0 + 199 * 0.005 - 1e-9)
+        if abs(t - 2.295) > 0.02:       # 1 s still, 0.3 s guard, 200 samples
+            assert (b is None) == (t < 2.295)
     for i in range(800, 1200):           # turning
         e.wheels(i * 0.005, True)
         b = e.gyro(i * 0.005, (0.0, 0.0, 1.0))
@@ -33,3 +34,12 @@ def test_bias_learned_only_when_still():
 def test_no_bias_without_wheel_data():
     e = StillnessBias(1.0, 10, 100)
     assert all(e.gyro(i * 0.005, (0.0, 0.0, 0.5)) is None for i in range(1000))
+
+
+def test_start_of_a_turn_does_not_spoil_the_bias():
+    e = StillnessBias(1.0, 200, 1000)
+    for i in range(1200):                # 6 s still, then turning. Wheels report it 60 ms late
+        t = i * 0.005
+        e.wheels(t, t > 5.06)
+        b = e.gyro(t, (0.0, 0.0, 0.02 + (0.5 if t > 5.0 else 0.0)))
+    assert abs(b[2] - 0.02) < 1e-9

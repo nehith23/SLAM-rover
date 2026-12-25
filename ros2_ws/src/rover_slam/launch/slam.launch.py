@@ -30,11 +30,19 @@ def generate_launch_description():
     cfg = LaunchConfiguration
     sim_time = {'use_sim_time': ParameterValue(cfg('sim'), value_type=bool)}
 
+    def by_depth(mono, perfect):
+        return ParameterValue(PythonExpression(
+            ["'", mono, "' if '", cfg('mono_depth'), "' == 'true' else '", perfect, "'"]), value_type=str)
+
+    # Learned depth gets worse quickly with distance. Mapping obstacles only within 2 m, and asking for
+    # more evidence per cell, took good wall cells from 68 to 83 % and stray ones from 131 to 13.
+    grid = {'Grid/RangeMax': by_depth('2.0', '3.0'), 'GridGlobal/ProbHit': by_depth('0.65', '0.7')}
+
     def rtabmap(when, args, extra=None):
         return Node(
             package='rtabmap_slam', executable='rtabmap', name='rtabmap', output='screen',
             parameters=[os.path.join(share, 'config', 'rtabmap.yaml'), sim_time,
-                        {'database_path': cfg('database')}, extra or {}],
+                        {'database_path': cfg('database')}, grid, extra or {}],
             remappings=[('rgb/image', '/camera/image_raw'),
                         ('rgb/camera_info', '/camera/camera_info'),
                         ('depth/image', cfg('depth_topic')),

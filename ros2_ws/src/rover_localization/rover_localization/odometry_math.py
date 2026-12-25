@@ -20,23 +20,32 @@ def wrap(a):
 
 
 class StillnessBias:
-    """Averages the gyro only while the wheels are still, and keeps the last good value."""
+    """
+    Averages the gyro only while the wheels are still, and keeps the last good value.
 
-    def __init__(self, still_time_s, min_samples, window):
-        self.still_time = still_time_s
-        self.min_samples = min_samples
-        self.samples = deque(maxlen=window)
-        self.sums = [0.0, 0.0, 0.0]
+    Wheel data arrives late, so by the time it says "moving" the gyro has already measured some
+    of the movement. New samples therefore wait for `guard_s` before they count, and are thrown
+    away if the rover moves in that time.
+    """
+
+    def __init__(self, still_time_s, min_samples, window, guard_s=0.3):
+        self.still_time, self.min_samples, self.guard = still_time_s, min_samples, guard_s
+        self.window = window
         self.still_since = None
         self.last_wheel_t = None
         self.bias = None
+        self._forget()
+
+    def _forget(self):
+        self.waiting = deque()
+        self.samples = deque()
+        self.sums = [0.0, 0.0, 0.0]
 
     def wheels(self, t, moving):
         self.last_wheel_t = t
         if moving:
             self.still_since = None
-            self.samples.clear()
-            self.sums = [0.0, 0.0, 0.0]
+            self._forget()
         elif self.still_since is None:
             self.still_since = t
 
@@ -44,11 +53,13 @@ class StillnessBias:
         # No recent wheel data means we cannot know we are still
         fresh = self.last_wheel_t is not None and t - self.last_wheel_t < 0.2
         if self.still_since is not None and fresh and t - self.still_since >= self.still_time:
-            if len(self.samples) == self.samples.maxlen:
-                old = self.samples[0]
-                self.sums = [s - o for s, o in zip(self.sums, old)]
-            self.samples.append(tuple(w))
-            self.sums = [s + v for s, v in zip(self.sums, w)]
+            self.waiting.append((t, tuple(w)))
+        while self.waiting and fresh and t - self.waiting[0][0] >= self.guard:
+            v = self.waiting.popleft()[1]
+            self.samples.append(v)
+            self.sums = [s + x for s, x in zip(self.sums, v)]
+            if len(self.samples) > self.window:
+                self.sums = [s - x for s, x in zip(self.sums, self.samples.popleft())]
             if len(self.samples) >= self.min_samples:
                 self.bias = [s / len(self.samples) for s in self.sums]
         return self.bias
