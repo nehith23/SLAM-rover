@@ -1,0 +1,223 @@
+<?xml version="1.0"?>
+<!--
+  SLAM rover, built from deck_plate_design_brief_v2.md.
+
+  Brief frame: X across (+X = right), Y rearward from the bottom deck's front edge, Z up from the deck underside.
+  ROS frame:   x forward, y left, z up. base_link sits at the midpoint of the wheel axle.
+      ros_x = (32 - Y) mm     ros_y = -X mm     height off floor = 20.1 + Z mm
+
+  Masses are estimates. Weigh the real parts and replace them.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="slam_rover">
+
+  <xacro:property name="wheel_r" value="0.030"/>
+  <xacro:property name="wheel_w" value="0.008"/>
+  <xacro:property name="track"   value="0.142"/>
+  <xacro:property name="deck_t"  value="0.004"/>
+  <xacro:property name="bottom_z" value="0.0201"/>   <!-- bottom deck underside, off the floor -->
+  <xacro:property name="top_z"    value="0.0561"/>   <!-- top deck underside, off the floor -->
+
+  <!-- Motor limits. Guesses for a 6V 1:100 N20 on 5V. Replace after the motor test. -->
+  <xacro:property name="wheel_max_vel"    value="10.0"/>   <!-- rad/s, 0.30 m/s at the tire -->
+  <xacro:property name="wheel_max_torque" value="0.06"/>   <!-- Nm -->
+
+  <!-- C270 at 1280x720: fx = 1428.8, so 48.2 deg across. Assumes the 640x480 mode keeps the
+       full width. Replace after recalibrating at 640x480 (handoff 9.2a). -->
+  <xacro:arg name="cam_hfov" default="0.842"/>
+
+  <material name="deck"><color rgba="0.13 0.14 0.16 1"/></material>
+  <material name="accent"><color rgba="0.95 0.45 0.10 1"/></material>
+  <material name="tire"><color rgba="0.05 0.05 0.05 1"/></material>
+  <material name="hub"><color rgba="0.90 0.90 0.90 1"/></material>
+  <material name="metal"><color rgba="0.70 0.70 0.72 1"/></material>
+  <material name="cell"><color rgba="0.15 0.35 0.75 1"/></material>
+  <material name="pcb"><color rgba="0.05 0.40 0.20 1"/></material>
+
+  <xacro:macro name="box_inertia" params="m x y z">
+    <mass value="${m}"/>
+    <inertia ixx="${m*(y*y+z*z)/12}" iyy="${m*(x*x+z*z)/12}" izz="${m*(x*x+y*y)/12}" ixy="0" ixz="0" iyz="0"/>
+  </xacro:macro>
+
+  <!-- A rigid box part, positioned by its centre: x, y from base_link, z off the floor -->
+  <xacro:macro name="part" params="name m sx sy sz x y z mat collide:=true">
+    <link name="${name}">
+      <inertial><xacro:box_inertia m="${m}" x="${sx}" y="${sy}" z="${sz}"/></inertial>
+      <visual><geometry><box size="${sx} ${sy} ${sz}"/></geometry><material name="${mat}"/></visual>
+      <xacro:if value="${collide}">
+        <collision><geometry><box size="${sx} ${sy} ${sz}"/></geometry></collision>
+      </xacro:if>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/><child link="${name}"/>
+      <origin xyz="${x} ${y} ${z - wheel_r}"/>
+    </joint>
+  </xacro:macro>
+
+  <link name="base_footprint"/>
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/><child link="base_link"/>
+    <origin xyz="0 0 ${wheel_r}"/>
+  </joint>
+
+  <!-- Bottom deck, 180 x 130 x 4 -->
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-0.058 0 ${bottom_z + deck_t/2 - wheel_r}"/>
+      <xacro:box_inertia m="0.090" x="0.180" y="0.130" z="${deck_t}"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.058 0 ${bottom_z + deck_t/2 - wheel_r}"/>
+      <geometry><box size="0.180 0.130 ${deck_t}"/></geometry><material name="deck"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.058 0 ${bottom_z + deck_t/2 - wheel_r}"/>
+      <geometry><box size="0.180 0.130 ${deck_t}"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Top deck, 130 x 90 x 4, Y = 10 to 100 -->
+  <xacro:part name="top_deck" m="0.045" sx="0.090" sy="0.130" sz="${deck_t}" x="-0.023" y="0" z="${top_z + deck_t/2}" mat="deck"/>
+  <!-- DFR0969 and two 18650 cells, Y = 52 to 99.7 -->
+  <xacro:part name="battery" m="0.145" sx="0.0477" sy="0.104" sz="0.0263" x="-0.04385" y="0" z="${bottom_z + deck_t + 0.01315}" mat="cell"/>
+  <!-- 7 x 9 cm board, Y = 106 to 176 -->
+  <xacro:part name="electronics" m="0.045" sx="0.070" sy="0.090" sz="0.015" x="-0.109" y="0" z="${bottom_z + deck_t + 0.0125}" mat="pcb"/>
+  <xacro:part name="motor_left"  m="0.011" sx="0.012" sy="0.034" sz="0.010" x="0" y="0.045"  z="${wheel_r}" mat="metal" collide="false"/>
+  <xacro:part name="motor_right" m="0.011" sx="0.012" sy="0.034" sz="0.010" x="0" y="-0.045" z="${wheel_r}" mat="metal" collide="false"/>
+
+  <!-- Posts at (+-58, 17) and (+-58, 93) -->
+  <xacro:macro name="post" params="name x y">
+    <link name="${name}">
+      <inertial><xacro:box_inertia m="0.002" x="0.008" y="0.008" z="0.032"/></inertial>
+      <visual><geometry><cylinder radius="0.004" length="0.032"/></geometry><material name="accent"/></visual>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/><child link="${name}"/>
+      <origin xyz="${x} ${y} ${bottom_z + deck_t + 0.016 - wheel_r}"/>
+    </joint>
+  </xacro:macro>
+  <xacro:post name="post_fl" x="0.015"  y="0.058"/>
+  <xacro:post name="post_fr" x="0.015"  y="-0.058"/>
+  <xacro:post name="post_rl" x="-0.061" y="0.058"/>
+  <xacro:post name="post_rr" x="-0.061" y="-0.058"/>
+
+  <!-- Caster at Y = 165: a 19 mm ball, modelled as a slippery fixed sphere -->
+  <link name="caster_link">
+    <inertial><xacro:box_inertia m="0.015" x="0.02" y="0.02" z="0.02"/></inertial>
+    <visual><geometry><sphere radius="0.0095"/></geometry><material name="metal"/></visual>
+    <visual><origin xyz="0 0 0.0055"/><geometry><cylinder radius="0.01105" length="0.0102"/></geometry><material name="tire"/></visual>
+    <collision><geometry><sphere radius="0.0095"/></geometry></collision>
+  </link>
+  <joint name="caster_joint" type="fixed">
+    <parent link="base_link"/><child link="caster_link"/>
+    <origin xyz="-0.133 0 ${0.0095 - wheel_r}"/>
+  </joint>
+  <gazebo reference="caster_link"><mu1>0.02</mu1><mu2>0.02</mu2></gazebo>
+
+  <!-- Wheels, Pololu 60 x 8. Positive rotation = forward, as in rover_bridge -->
+  <xacro:macro name="wheel" params="side sign">
+    <link name="wheel_${side}_link">
+      <inertial>
+        <origin rpy="${pi/2} 0 0"/>
+        <mass value="0.012"/>
+        <inertia ixx="${0.012*(3*wheel_r*wheel_r+wheel_w*wheel_w)/12}" iyy="${0.012*(3*wheel_r*wheel_r+wheel_w*wheel_w)/12}"
+                 izz="${0.012*wheel_r*wheel_r/2}" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+      <visual><origin rpy="${pi/2} 0 0"/><geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry><material name="tire"/></visual>
+      <visual><origin rpy="${pi/2} 0 0"/><geometry><cylinder radius="0.023" length="${wheel_w + 0.001}"/></geometry><material name="hub"/></visual>
+      <!-- one spoke, so you can see it turn -->
+      <visual><geometry><box size="0.044 ${wheel_w + 0.002} 0.005"/></geometry><material name="accent"/></visual>
+      <collision><origin rpy="${pi/2} 0 0"/><geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry></collision>
+    </link>
+    <joint name="wheel_${side}_joint" type="continuous">
+      <parent link="base_link"/><child link="wheel_${side}_link"/>
+      <origin xyz="0 ${sign*track/2} 0"/>
+      <axis xyz="0 1 0"/>
+      <limit effort="${wheel_max_torque}" velocity="${wheel_max_vel}"/>
+      <dynamics damping="0.0001" friction="0.0"/>
+    </joint>
+    <gazebo reference="wheel_${side}_link"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  </xacro:macro>
+  <xacro:wheel side="left" sign="1"/>
+  <xacro:wheel side="right" sign="-1"/>
+
+  <!-- Camera body: lens on the centreline, housing 53.3 mm to the brief's +X and 17.5 mm to -X -->
+  <xacro:part name="camera_body" m="0.075" sx="0.018" sy="0.0708" sz="0.0308" x="0.011" y="-0.0179" z="${top_z + deck_t + 0.0154}" mat="tire"/>
+
+  <!-- camera_link is the lens: 14.5 mm above the top deck, front face 2 mm behind the deck edge -->
+  <link name="camera_link">
+    <visual><origin xyz="0.0005 0 0" rpy="0 ${pi/2} 0"/><geometry><cylinder radius="0.006" length="0.002"/></geometry><material name="metal"/></visual>
+  </link>
+  <joint name="camera_joint" type="fixed">
+    <parent link="base_link"/><child link="camera_link"/>
+    <origin xyz="0.020 0 ${top_z + deck_t + 0.0145 - wheel_r}"/>
+  </joint>
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_joint" type="fixed">
+    <parent link="camera_link"/><child link="camera_optical_frame"/>
+    <origin rpy="${-pi/2} 0 ${-pi/2}"/>
+  </joint>
+
+  <!-- IMU platform starts 12 mm behind the camera. Axes assumed aligned with the rover. -->
+  <xacro:part name="imu_link" m="0.002" sx="0.0155" sy="0.0205" sz="0.0026" x="-0.018" y="0" z="${top_z + deck_t + 0.0033}" mat="cell" collide="false"/>
+
+  <!-- ================= Gazebo sensors and plugins ================= -->
+  <gazebo reference="imu_link">
+    <sensor name="imu" type="imu">
+      <always_on>1</always_on>
+      <update_rate>200</update_rate>
+      <topic>/sim/imu</topic>
+      <ignition_frame_id>imu_link</ignition_frame_id>
+    </sensor>
+  </gazebo>
+
+  <!-- RGB plus perfect depth from the same viewpoint. The real rover has no depth camera:
+       /camera/depth is only for the S3 baseline run. -->
+  <gazebo reference="camera_link">
+    <sensor name="camera" type="rgbd_camera">
+      <always_on>1</always_on>
+      <update_rate>30</update_rate>
+      <topic>/sim/camera</topic>
+      <ignition_frame_id>camera_optical_frame</ignition_frame_id>
+      <camera>
+        <horizontal_fov>$(arg cam_hfov)</horizontal_fov>
+        <image><width>640</width><height>480</height></image>
+        <clip><near>0.05</near><far>12.0</far></clip>
+      </camera>
+    </sensor>
+  </gazebo>
+
+  <gazebo>
+    <plugin filename="ignition-gazebo-diff-drive-system" name="ignition::gazebo::systems::DiffDrive">
+      <left_joint>wheel_left_joint</left_joint>
+      <right_joint>wheel_right_joint</right_joint>
+      <wheel_separation>${track}</wheel_separation>
+      <wheel_radius>${wheel_r}</wheel_radius>
+      <max_linear_velocity>0.30</max_linear_velocity>
+      <min_linear_velocity>-0.30</min_linear_velocity>
+      <max_linear_acceleration>0.8</max_linear_acceleration>
+      <min_linear_acceleration>-0.8</min_linear_acceleration>
+      <max_angular_velocity>2.0</max_angular_velocity>
+      <min_angular_velocity>-2.0</min_angular_velocity>
+      <max_angular_acceleration>6.0</max_angular_acceleration>
+      <min_angular_acceleration>-6.0</min_angular_acceleration>
+      <topic>/cmd_vel</topic>
+      <!-- Not bridged to ROS on purpose. The EKF must use /wheel_states. -->
+      <odom_topic>/sim/diff_drive_odom_do_not_use</odom_topic>
+      <tf_topic>/sim/diff_drive_tf_do_not_use</tf_topic>
+    </plugin>
+    <plugin filename="ignition-gazebo-joint-state-publisher-system" name="ignition::gazebo::systems::JointStatePublisher">
+      <topic>/sim/joint_states</topic>
+      <joint_name>wheel_left_joint</joint_name>
+      <joint_name>wheel_right_joint</joint_name>
+    </plugin>
+    <!-- True pose, for scoring only -->
+    <plugin filename="ignition-gazebo-odometry-publisher-system" name="ignition::gazebo::systems::OdometryPublisher">
+      <odom_topic>/sim/ground_truth</odom_topic>
+      <tf_topic>/sim/ground_truth_tf_do_not_use</tf_topic>
+      <odom_frame>world</odom_frame>
+      <robot_base_frame>base_footprint</robot_base_frame>
+      <dimensions>3</dimensions>
+      <odom_publish_frequency>50</odom_publish_frequency>
+    </plugin>
+  </gazebo>
+</robot>
