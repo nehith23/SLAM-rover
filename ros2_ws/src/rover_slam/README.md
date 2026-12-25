@@ -14,12 +14,14 @@ ros2 run rover_slam map_tour                        # second terminal, on a fres
 
 ## Result in simulation, with Gazebo's perfect depth
 
-| Measure | Result |
-|---|---|
-| Path error, EKF alone | 31 mm RMS |
-| Path error, SLAM | 14 mm RMS, 31 mm worst |
-| Wall cells within 75 mm of a real surface | 100 % |
-| Open floor mapped | 98 % |
+| Measure | Run 1 | Run 2 |
+|---|---|---|
+| Path error, EKF alone | 31 mm RMS | 9 mm RMS |
+| Path error, SLAM | 14 mm RMS | 15 mm RMS |
+| Wall cells within 75 mm of a real surface | 100 % | 100 % |
+| Open floor mapped | 98 % | 98 % |
+
+SLAM does not reliably beat plain odometry here: the room is small and the simulated floor has no slip.
 
 **The real rover has no depth camera.** These numbers are the ceiling. The learned mono depth run replaces
 `depth_topic`, and the gap between the two is the depth model's error.

@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<!-- Not on the map. goal_test drops it in the rover's way. -->
+<sdf version="1.9">
+  <model name="surprise_box">
+    <static>true</static>
+    <link name="link">
+      <visual name="v"><geometry><box><size>0.22 0.22 0.22</size></box></geometry>
+        <material><ambient>0.9 0.35 0.05 1</ambient><diffuse>0.9 0.35 0.05 1</diffuse></material></visual>
+      <collision name="c"><geometry><box><size>0.22 0.22 0.22</size></box></geometry></collision>
+    </link>
+  </model>
+</sdf>
